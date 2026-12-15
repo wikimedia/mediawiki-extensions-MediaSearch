@@ -131,6 +131,10 @@ class SpecialMediaSearch extends SpecialPage {
 		$term = str_replace( "\n", ' ', $request->getText( 'search' ) );
 		$redirectUrl = $this->findExactMatchRedirectUrl( $term );
 		if ( $redirectUrl !== null ) {
+			$searchId = $this->searchEngine->getFeatureData( SearchEngine::SEARCH_ID );
+			if ( $searchId ) {
+				$request->response()->header( 'X-Search-ID: ' . $searchId );
+			}
 			$this->getOutput()->redirect( $redirectUrl );
 			return;
 		}
@@ -537,14 +541,15 @@ class SpecialMediaSearch extends SpecialPage {
 			] );
 		}
 
+		$searchId = null;
 		$externalSearchUri = $this->getConfig()->get( 'MediaSearchExternalSearchUri' );
 		if ( $externalSearchUri ) {
 			// Pull data from Commons: for use in testing
 			$url = $externalSearchUri . '?' . http_build_query( $request->getQueryValues() );
-			$request = MediaWikiServices::getInstance()->getHttpRequestFactory()
+			$httpRequest = MediaWikiServices::getInstance()->getHttpRequestFactory()
 				->create( $url, [], __METHOD__ );
-			$request->execute();
-			$data = $request->getContent();
+			$httpRequest->execute();
+			$data = $httpRequest->getContent();
 			$response = json_decode( $data, true ) ?: [];
 		} else {
 			// Local results (real)
@@ -553,6 +558,8 @@ class SpecialMediaSearch extends SpecialPage {
 			$this->api->setContext( $context );
 
 			$this->api->execute();
+			// Get the search ID that CirrusSearch sets on the internal API response
+			$searchId = $request->response()->getHeader( 'X-Search-ID' );
 
 			$response = $this->api->getResult()->getResultData( [], [ 'Strip' => 'all' ] );
 		}
@@ -570,6 +577,9 @@ class SpecialMediaSearch extends SpecialPage {
 			return $a['index'] <=> $b['index'];
 		} );
 
+		if ( $searchId !== null ) {
+			$this->getRequest()->response()->header( 'X-Search-ID: ' . $searchId );
+		}
 		return [ $results, $searchinfo, $continue, $searchWarnings ];
 	}
 
